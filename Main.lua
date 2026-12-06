@@ -23,6 +23,7 @@ local modules = {
     "Automation.lua",   -- 6. AutoSkip, Game End, Auto Replay, Auto Lobby, Auto Join Casino/Raid/Gojo/Gauntlet
     "StoryMode.lua",    -- 7. Auto Story + AI Tower Placement + Anti-AFK
     "MacroCore.lua",    -- 8. RunMacroLogic v3.2 NO SKIP
+    "PinataEvent.lua",  -- 8.5 Piñata Rush Event (แยกจาก Culling Games)
     "UI_Full.lua",      -- 9. Complete UI (LoadMainUI: all tabs)
     "LoginUI.lua",      -- 10. Login Screen + Auth Check + Start (เรียก CheckAuth() เริ่มทำงาน)
 }
@@ -62,6 +63,14 @@ local function httpFetch(url)
     end
     error("No HTTP method available - your executor may not support HTTP requests")
 end
+
+-- ⏳ รอเกมโหลดเสร็จก่อน (autoexec รันเร็วมากตอนเทเลพอร์ต → ถ้าทำงานหนักตอนแมพยังโหลด เกมมักแครช)
+if not game:IsLoaded() then game.Loaded:Wait() end
+pcall(function()
+    local lp = game:GetService("Players").LocalPlayer
+    if not lp.Character then lp.CharacterAdded:Wait() end
+end)
+task.wait(3)
 
 local startTime = tick()
 local loadedCount = 0

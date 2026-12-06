@@ -345,6 +345,9 @@ local function LoadMainUI()
     LoadMapMacros()
     LoadStoryTowers()
 
+    -- 🪅 Piñata Rush: ถ้ารันใหม่ในด่าน Piñata → ตั้ง macro ให้ AutoPlay ท้าย LoadMainUI รันต่อ
+    if _G.PinataOnMainUILoaded then pcall(_G.PinataOnMainUILoaded) end
+
     -- -- 🃏 Auto Event: รันสคริปใหม่ในด่าน → เลือกการ์ด + auto play macro
     task.spawn(function()
         print("🃏 เริ่มรอหน้าต่างการ์ด...")
@@ -424,10 +427,10 @@ local function LoadMainUI()
         print("🤖 [Story] รันสคริปใหม่ในด่าน!")
         task.spawn(function()
             task.wait(3)
-            RunStoryAIPlacement(_G.StoryChapter)
+            _G.RunStoryAIPlacement(_G.StoryChapter)
         end)
         task.spawn(function()
-            WaitForGameEndAndAdvance()
+            _G.WaitForGameEndAndAdvance()
         end)
     end
 
@@ -436,7 +439,7 @@ local function LoadMainUI()
         print("📁 [Story Macro] รันสคริปใหม่ในด่าน! เปิด AutoPlay...")
         _G.AutoPlay = true  -- ให้ Home auto-start จัดการ
         task.spawn(function()
-            WaitForGameEndAndAdvance()
+            _G.WaitForGameEndAndAdvance()
         end)
     end
 
@@ -2463,20 +2466,17 @@ local function LoadMainUI()
                 remote = remotes.Traits:FindFirstChild("RollTrait")
             end
             if not remote then return end
-            local mt = getrawmetatable(remote)
-            if mt then
-                local oldNamecall = mt.__namecall
-                setreadonly(mt, false)
-                mt.__namecall = newcclosure(function(self, ...)
+            if hookmetamethod then
+                local oldNamecall
+                oldNamecall = hookmetamethod(game, "__namecall", newcclosure(function(self, ...)
                     if self == remote and getnamecallmethod() == "InvokeServer" then
-                        local args = {...}
-                        if args[1] and type(args[1]) == "string" and #args[1] > 30 then
-                            _CapturedTraitUUID = args[1]
+                        local a1 = ...
+                        if type(a1) == "string" and #a1 > 30 then
+                            _CapturedTraitUUID = a1
                         end
                     end
                     return oldNamecall(self, ...)
-                end)
-                setreadonly(mt, true)
+                end))
             else
                 local oldFunc
                 oldFunc = hookfunction(remote.InvokeServer, function(self, ...)
@@ -4063,6 +4063,255 @@ local function LoadMainUI()
     end -- end BuildEventPage
     BuildEventPage()
 
+    -- ═══════════════════════════════════════════════════════
+    -- 🪅 EVENT PAGE 2: PIÑATA RUSH (แท็บย่อยแยกจาก Culling Games)
+    -- ═══════════════════════════════════════════════════════
+    do
+        -- เก็บของเดิมทั้งหมดในหน้า Event (Culling Games) ไว้สลับซ่อน/แสดง
+        local cullingItems = {}
+        for _, ch in ipairs(Page8:GetChildren()) do
+            if ch:IsA("GuiObject") then table.insert(cullingItems, ch) end
+        end
+
+        -- แถบแท็บย่อย
+        local tabBar = Instance.new("Frame", Page8)
+        tabBar.Name = "EventSubTabs"
+        tabBar.LayoutOrder = -1000
+        tabBar.Size = UDim2.new(1, -20, 0, 34)
+        tabBar.BackgroundTransparency = 1
+        tabBar.ZIndex = 4
+        local tabLayout = Instance.new("UIListLayout", tabBar)
+        tabLayout.FillDirection = Enum.FillDirection.Horizontal
+        tabLayout.Padding = UDim.new(0, 8)
+
+        local function makeTabBtn(text)
+            local b = Instance.new("TextButton", tabBar)
+            b.Size = UDim2.new(0.5, -4, 1, 0)
+            b.BackgroundColor3 = Colors.DarkGray
+            b.TextColor3 = Colors.LightGray
+            b.Font = Enum.Font.GothamBold
+            b.TextSize = 13
+            b.Text = text
+            b.ZIndex = 5
+            Instance.new("UICorner", b).CornerRadius = UDim.new(0, 8)
+            return b
+        end
+        local tabCulling = makeTabBtn("🎪 Culling Games")
+        local tabPinata = makeTabBtn("🪅 Piñata Rush")
+
+        -- หน้า Piñata ทั้งหมดอยู่ใน root เดียว
+        local PinataRoot = Instance.new("Frame", Page8)
+        PinataRoot.Name = "PinataRoot"
+        PinataRoot.LayoutOrder = 1000
+        PinataRoot.Size = UDim2.new(1, 0, 0, 0)
+        PinataRoot.AutomaticSize = Enum.AutomaticSize.Y
+        PinataRoot.BackgroundTransparency = 1
+        PinataRoot.Visible = false
+        PinataRoot.ZIndex = 4
+        local prLayout = Instance.new("UIListLayout", PinataRoot)
+        prLayout.Padding = UDim.new(0, 10)
+        prLayout.HorizontalAlignment = Enum.HorizontalAlignment.Center
+        prLayout.SortOrder = Enum.SortOrder.LayoutOrder
+
+        local savedVisible = {}
+        local function showSubTab(which)
+            local isPinata = which == "pinata"
+            if isPinata then
+                for _, item in ipairs(cullingItems) do
+                    if item.Parent then
+                        savedVisible[item] = item.Visible
+                        item.Visible = false
+                    end
+                end
+            else
+                for _, item in ipairs(cullingItems) do
+                    if item.Parent and savedVisible[item] ~= nil then item.Visible = savedVisible[item] end
+                end
+            end
+            PinataRoot.Visible = isPinata
+            tabPinata.BackgroundColor3 = isPinata and Colors.NeonRed or Colors.DarkGray
+            tabPinata.TextColor3 = isPinata and Colors.White or Colors.LightGray
+            tabCulling.BackgroundColor3 = isPinata and Colors.DarkGray or Colors.NeonRed
+            tabCulling.TextColor3 = isPinata and Colors.LightGray or Colors.White
+        end
+        tabCulling.MouseButton1Click:Connect(function() showSubTab("culling") end)
+        tabPinata.MouseButton1Click:Connect(function() showSubTab("pinata") end)
+        showSubTab("culling")
+
+        -- Header
+        local hp = Instance.new("TextLabel", PinataRoot)
+        hp.Text = "🪅 PIÑATA RUSH EVENT"
+        hp.Size = UDim2.new(1, -20, 0, 30)
+        hp.BackgroundTransparency = 1
+        hp.TextColor3 = Colors.NeonRed
+        hp.Font = Enum.Font.GothamBold
+        hp.TextSize = 15
+        hp.TextXAlignment = Enum.TextXAlignment.Left
+        hp.ZIndex = 4
+
+        -- Status box
+        local PStatusBox = createContainer(PinataRoot, 70)
+        local pTiming = Instance.new("TextLabel", PStatusBox)
+        pTiming.Size = UDim2.new(1, -20, 0, 22)
+        pTiming.BackgroundTransparency = 1
+        pTiming.TextColor3 = Colors.Yellow
+        pTiming.Font = Enum.Font.GothamBold
+        pTiming.TextSize = 13
+        pTiming.TextXAlignment = Enum.TextXAlignment.Left
+        pTiming.ZIndex = 5
+        pTiming.Text = "⏰ --:--"
+        local pStatus = Instance.new("TextLabel", PStatusBox)
+        pStatus.Size = UDim2.new(1, -20, 0, 22)
+        pStatus.BackgroundTransparency = 1
+        pStatus.TextColor3 = Colors.LightGray
+        pStatus.Font = Enum.Font.GothamMedium
+        pStatus.TextSize = 12
+        pStatus.TextXAlignment = Enum.TextXAlignment.Left
+        pStatus.TextWrapped = true
+        pStatus.ZIndex = 5
+        pStatus.Text = "สถานะ: -"
+        task.spawn(function()
+            while PStatusBox.Parent do
+                pcall(function()
+                    if _G.Pinata then pTiming.Text = _G.Pinata.GetTimingText() end
+                    pStatus.Text = "สถานะ: " .. tostring(_G.PinataStatus or "-")
+                    pStatus.TextColor3 = _G.PinataStatusColor or Colors.LightGray
+                end)
+                task.wait(1)
+            end
+        end)
+
+        -- Controls
+        local PCtrlBox = createContainer(PinataRoot, 360)
+
+        _G.SetPinataToggle = createToggle(PCtrlBox, "🪅 Auto Piñata Rush", _G.AutoPinata, function(v)
+            _G.AutoPinata = v
+            SaveConfig()
+        end)
+
+        -- 📂 Macro dropdown (ไฟล์ macro หลักใน Sorcerer_Final_Macro/)
+        local ddFrame = Instance.new("Frame", PCtrlBox)
+        ddFrame.Size = UDim2.new(1, -20, 0, 0)
+        ddFrame.AutomaticSize = Enum.AutomaticSize.Y
+        ddFrame.BackgroundTransparency = 1
+        ddFrame.ZIndex = 5
+        local ddLayout = Instance.new("UIListLayout", ddFrame)
+        ddLayout.Padding = UDim.new(0, 4)
+        ddLayout.SortOrder = Enum.SortOrder.LayoutOrder
+
+        local ddBtn = Instance.new("TextButton", ddFrame)
+        ddBtn.LayoutOrder = 0
+        ddBtn.Size = UDim2.new(1, 0, 0, 32)
+        ddBtn.BackgroundColor3 = Colors.DarkGray
+        ddBtn.TextColor3 = Colors.White
+        ddBtn.Font = Enum.Font.GothamMedium
+        ddBtn.TextSize = 12
+        ddBtn.TextXAlignment = Enum.TextXAlignment.Left
+        ddBtn.ZIndex = 6
+        Instance.new("UICorner", ddBtn).CornerRadius = UDim.new(0, 6)
+        local ddPad = Instance.new("UIPadding", ddBtn)
+        ddPad.PaddingLeft = UDim.new(0, 10)
+        local function updateDDText(open)
+            local f = _G.PinataMacroFile
+            ddBtn.Text = "📂 Macro: " .. ((f and f ~= "" and f ~= "None") and f or "-- เลือกไฟล์ --") .. (open and "  ▲" or "  ▼")
+        end
+        updateDDText(false)
+
+        local ddList = Instance.new("Frame", ddFrame)
+        ddList.LayoutOrder = 1
+        ddList.Size = UDim2.new(1, 0, 0, 0)
+        ddList.AutomaticSize = Enum.AutomaticSize.Y
+        ddList.BackgroundTransparency = 1
+        ddList.Visible = false
+        ddList.ZIndex = 6
+        local ddListLayout = Instance.new("UIListLayout", ddList)
+        ddListLayout.Padding = UDim.new(0, 3)
+        ddListLayout.SortOrder = Enum.SortOrder.Name
+
+        local function listMacroFiles()
+            local names = {}
+            pcall(function()
+                for _, file in ipairs(listfiles(FOLDER)) do
+                    local lower = file:lower()
+                    if file:sub(-5) == ".json"
+                        and not lower:find("auth") and not lower:find("settings")
+                        and not lower:find("config") and not lower:find("_backup")
+                        and not lower:find("map_macros") then
+                        local n = (file:match("[^/\\]+$") or file):gsub("%.json$", "")
+                        if n:sub(1, 1) ~= "_" and n:sub(1, 1) ~= "." then table.insert(names, n) end
+                    end
+                end
+            end)
+            table.sort(names)
+            return names
+        end
+
+        local function rebuildDDList()
+            for _, c in ipairs(ddList:GetChildren()) do
+                if c:IsA("TextButton") then c:Destroy() end
+            end
+            local entries = listMacroFiles()
+            table.insert(entries, 1, "None")
+            for i, n in ipairs(entries) do
+                local b = Instance.new("TextButton", ddList)
+                b.Name = string.format("%04d", i)
+                b.Size = UDim2.new(1, 0, 0, 26)
+                b.BackgroundColor3 = (n == _G.PinataMacroFile) and Colors.NeonRed or Color3.fromRGB(25, 25, 35)
+                b.TextColor3 = Colors.White
+                b.Font = Enum.Font.Gotham
+                b.TextSize = 11
+                b.Text = (n == "None") and "  -- ไม่เล่น macro --" or ("  " .. n)
+                b.TextXAlignment = Enum.TextXAlignment.Left
+                b.ZIndex = 7
+                Instance.new("UICorner", b).CornerRadius = UDim.new(0, 5)
+                b.MouseButton1Click:Connect(function()
+                    _G.PinataMacroFile = n
+                    ddList.Visible = false
+                    updateDDText(false)
+                    SaveConfig()
+                end)
+            end
+        end
+
+        ddBtn.MouseButton1Click:Connect(function()
+            local open = not ddList.Visible
+            if open then rebuildDDList() end
+            ddList.Visible = open
+            updateDDText(open)
+        end)
+
+        createInput(PCtrlBox, "กลับ Lobby ก่อน (นาที)", "เช่น 2", tostring(_G.PinataLeadMinutes or 2), function(val)
+            local n = tonumber(val)
+            if n then _G.PinataLeadMinutes = math.clamp(n, 0, 30); SaveConfig() end
+        end)
+
+        createInput(PCtrlBox, "ประตูเปิดนาน (นาที)", "เช่น 15", tostring(_G.PinataOpenMinutes or 15), function(val)
+            local n = tonumber(val)
+            if n then _G.PinataOpenMinutes = math.clamp(n, 1, 59); SaveConfig() end
+        end)
+
+        local pNote = Instance.new("TextLabel", PCtrlBox)
+        pNote.Size = UDim2.new(1, -20, 0, 32)
+        pNote.BackgroundTransparency = 1
+        pNote.TextColor3 = Colors.LightGray
+        pNote.Font = Enum.Font.Gotham
+        pNote.TextSize = 10
+        pNote.TextWrapped = true
+        pNote.TextXAlignment = Enum.TextXAlignment.Left
+        pNote.ZIndex = 5
+        pNote.Text = "ระหว่างรอ/เล่น Piñata ระบบ Auto Join อื่นจะถูกพักไว้ แล้วเปิดคืนให้อัตโนมัติหลังจบ Event"
+
+        createButton(PCtrlBox, "🚀 เข้าประตูตอนนี้", "ทดสอบวาร์ป + กด E เข้าคิว (ต้องอยู่ Lobby)", function()
+            if _G.Pinata then _G.Pinata.JoinNow() end
+        end)
+        createButton(PCtrlBox, "🔍 ตรวจประตู / ป้ายเวลา", "พิมพ์ข้อมูลประตูทั้ง 6 + ProximityPrompt ลง Console (F9)", function()
+            if _G.Pinata then _G.Pinata.Inspect() end
+        end)
+        createButton(PCtrlBox, "♻️ รีเซ็ตสถานะ Piñata", "ใช้เมื่อสถานะค้าง: คืนค่าระบบที่พักไว้ + ล้างไฟล์สถานะ", function()
+            if _G.Pinata then _G.Pinata.ResetState() end
+        end)
+    end
+
     -- PAGE 3: DISCORD
     -- 🗺️ MAP BINDING SECTION
     local hMap = Instance.new("TextLabel", Page2)
@@ -4171,6 +4420,7 @@ local function LoadMainUI()
     casinoPlayStatus.ZIndex = 5
     casinoPlayStatus.Text = "สถานะ: หยุดทำงาน"
 
+    local setCasinoPlayToggle -- forward declare: task ด้านล่างเรียกใช้ก่อนสร้าง toggle
     -- อัปเดต status และ toggle หลัง LoadConfig
     task.spawn(function()
         task.wait(1)
@@ -4216,7 +4466,6 @@ local function LoadMainUI()
         end
     end)
 
-    local setCasinoPlayToggle
     local function startCasinoLoop()
         if CasinoSelectedFile == "None" then
             casinoPlayStatus.Text = "❌ เลือกไฟล์ก่อน"
@@ -4299,7 +4548,7 @@ local function LoadMainUI()
             casinoRecStatus.Text = "🔴 กำลังอัด..."
             task.spawn(function()
                 while CasinoIsRecording do
-                    casinoRecStatus.Text = "🔴 อัดอยู่ | "..#CasinoCurrentData.." actions | 🚪 "..#CasinoDoorSequence.." ประตูเปิด"
+                    casinoRecStatus.Text = "🔴 อัดอยู่ | "..#CasinoCurrentData.." actions | 🚪 "..#(_G._CasinoDoorSequence or {}).." ประตูเปิด"
                     task.wait(0.5)
                 end
             end)
@@ -4754,7 +5003,7 @@ local function LoadMainUI()
                     local tData = _G.StoryTowers[slotName]
                     if tData.TowerName and tData.TowerName ~= "" then
                         -- มีชื่อ tower → แสดงชื่อ + ราคา
-                        local price = GetTowerSpawnPrice(tData.TowerName)
+                        local price = _G.GetTowerSpawnPrice(tData.TowerName)
                         if price > 0 then
                             idLbl.Text = tData.TowerName .. " (" .. price .. "$)"
                         else
@@ -4804,6 +5053,7 @@ local function LoadMainUI()
     chapterFrame.ZIndex = 4
 
     local chapterBtns = {}
+    local UpdateStageBtns -- forward declare: ปุ่ม Chapter เรียกใช้ก่อนนิยามด้านล่าง
     for i = 1, 3 do
         local btn = Instance.new("TextButton", chapterFrame)
         btn.Text = "Chapter " .. i
@@ -4844,7 +5094,7 @@ local function LoadMainUI()
     stageFrame.ZIndex = 4
 
     local stageBtns = {}
-    local function UpdateStageBtns()
+    UpdateStageBtns = function() -- ประกาศ local ไว้ก่อนปุ่ม Chapter (ใช้ก่อนนิยาม)
         for _, child in pairs(stageFrame:GetChildren()) do child:Destroy() end
         stageBtns = {}
         local offsets = {[1] = 0, [2] = 5, [3] = 10}
@@ -4967,8 +5217,14 @@ local function LoadMainUI()
         local clickedZoneWidth = nil
         local waitingForNewZone = false
 
+        -- เก็บความโปร่งใสของแต่ละโซนเฟรมก่อน เพื่อตรวจว่าโซนไหน "กำลังจางหาย"
+        local zoneLastTransparency = setmetatable({}, { __mode = "k" })
+
         local function getActiveZone(bar)
+            -- กดโดนแล้วเกมสุ่มโซนใหม่ ส่วนโซนเก่าจะค่อยๆ จางหาย (เห็น 2 โซนพร้อมกัน)
+            -- → เลือกโซนที่ "ชัดที่สุด" และข้ามโซนที่กำลังจางลง
             local selected = nil
+            local bestTransparency = math.huge
             local bestScore = math.huge
             for _, object in ipairs(bar:GetChildren()) do
                 if object.Name == "Zone" and object:IsA("GuiObject") and object.Visible then
@@ -4978,9 +5234,15 @@ local function LoadMainUI()
                     else
                         transparency = object.BackgroundTransparency
                     end
-                    if transparency < 0.95 and object.AbsoluteSize.X > 0 and object.AbsoluteSize.Y > 0 then
+                    local prevT = zoneLastTransparency[object]
+                    zoneLastTransparency[object] = transparency
+                    local fading = prevT ~= nil and transparency > prevT + 0.001
+                    if transparency < 0.6 and not fading
+                        and object.AbsoluteSize.X > 0 and object.AbsoluteSize.Y > 0 then
                         local score = math.abs(object.AbsoluteSize.Y - bar.AbsoluteSize.Y)
-                        if score < bestScore then
+                        if transparency < bestTransparency - 0.05
+                            or (math.abs(transparency - bestTransparency) <= 0.05 and score < bestScore) then
+                            bestTransparency = transparency
                             bestScore = score
                             selected = object
                         end
@@ -5021,10 +5283,16 @@ local function LoadMainUI()
                             local now = os.clock()
                             local deltaTime = math.max(now - lastFrameTime, 1 / 240)
                             local markerX = marker.AbsolutePosition.X + marker.AbsoluteSize.X / 2
+                            local prevX = previousMarkerX
 
-                            if previousMarkerX then
-                                local instantVelocity = (markerX - previousMarkerX) / deltaTime
-                                smoothedVelocity = smoothedVelocity * 0.35 + instantVelocity * 0.65
+                            if prevX then
+                                local instantVelocity = (markerX - prevX) / deltaTime
+                                -- แถบเด้งกลับทิศ → ใช้ความเร็วใหม่ทันที (ไม่เฉลี่ยกับทิศเก่า)
+                                if (instantVelocity > 0) ~= (smoothedVelocity > 0) or math.abs(smoothedVelocity) < 1 then
+                                    smoothedVelocity = instantVelocity
+                                else
+                                    smoothedVelocity = smoothedVelocity * 0.3 + instantVelocity * 0.7
+                                end
                             end
 
                             previousMarkerX = markerX
@@ -5040,19 +5308,42 @@ local function LoadMainUI()
                                 or clickedZoneWidth == nil
                                 or math.abs(zoneWidth - clickedZoneWidth) >= 2
 
-                            if waitingForNewZone and zoneChanged then
+                            -- ปลดล็อกเมื่อโซนเปลี่ยน หรือรอนานเกิน 0.35 วิ (กันค้างถ้าโซนรอบใหม่อยู่ที่เดิม)
+                            if waitingForNewZone and (zoneChanged or now - lastClickTime >= 0.35) then
                                 waitingForNewZone = false
                             end
 
-                            local predictedMarkerX = markerX + smoothedVelocity * LEAD_TIME
-                            local margin = math.clamp(zoneWidth * 0.12, 1, 7)
+                            -- ตำแหน่งแถบ ณ ตอนเซิร์ฟเวอร์รับคลิก (ชดเชยความหน่วง)
+                            local v = smoothedVelocity
+                            local effX = markerX + v * LEAD_TIME
+                            local effPrevX = prevX and (prevX + v * LEAD_TIME) or nil
+                            local frameStep = math.abs(v) * deltaTime
+                            local effNextX = effX + v * deltaTime
+
+                            local center = zoneX + zoneWidth / 2
+                            local margin = math.clamp(zoneWidth * 0.15, 1, 8)
                             local safeLeft = zoneX + margin
                             local safeRight = zoneX + zoneWidth - margin
+                            local inSafe = effX >= safeLeft and effX <= safeRight
+                            local innerHalf = math.max(zoneWidth * 0.18, frameStep * 0.5, 2)
 
-                            local predictedHit = predictedMarkerX >= safeLeft and predictedMarkerX <= safeRight
-                            local markerMoving = math.abs(smoothedVelocity) >= 10
+                            local markerMoving = math.abs(v) >= 10
+                            local shouldClick = false
+                            if markerMoving then
+                                -- 1) อยู่ใกล้กลางโซน
+                                if math.abs(effX - center) <= innerHalf then shouldClick = true end
+                                -- 2) เพิ่งวิ่งข้ามกลางโซนระหว่างเฟรม (แถบเร็ว/เฟรมกระตุก)
+                                if not shouldClick and effPrevX and inSafe
+                                    and ((effPrevX - center) * (effX - center) <= 0) then
+                                    shouldClick = true
+                                end
+                                -- 3) เฟรมหน้าจะหลุดโซนแล้ว → กดเลยตอนยังอยู่ในโซน (โอกาสสุดท้าย)
+                                if not shouldClick and inSafe and (effNextX < safeLeft or effNextX > safeRight) then
+                                    shouldClick = true
+                                end
+                            end
 
-                            if predictedHit and markerMoving and not waitingForNewZone and now - lastClickTime >= 0.06 then
+                            if shouldClick and not waitingForNewZone and now - lastClickTime >= 0.06 then
                                 pcall(function()
                                     clickRemote:FireServer(workspace:GetServerTimeNow())
                                 end)
